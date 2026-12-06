@@ -124,7 +124,7 @@ Blacklist update complete
 ## Persistence Across Reboots
 
 ```bash
-sudo cat <<'EOF' > /etc/systemd/system/nftables-blacklist.service
+sudo tee /etc/systemd/system/nftables-blacklist.service <<'EOF' > /dev/null
 [Unit]
 Description=nftables IP blacklist
 After=network.target
@@ -149,7 +149,7 @@ sudo systemctl enable --now nftables-blacklist.service
 ## Automatic Updates (Systemd Timer)
 
 ```bash
-sudo cat <<'EOF' > /etc/systemd/system/nftables-blacklist-update.timer
+sudo tee /etc/systemd/system/nftables-blacklist-update.timer <<'EOF' > /dev/null
 [Unit]
 Description=Update nftables IP blacklist daily
 
@@ -164,7 +164,7 @@ EOF
 ```
 
 ```bash
-sudo cat <<'EOF' > /etc/systemd/system/nftables-blacklist-update.service
+sudo tee /etc/systemd/system/nftables-blacklist-update.service <<'EOF' > /dev/null
 [Unit]
 Description=Update nftables IP blacklist
 After=network-online.target
@@ -281,7 +281,7 @@ To whitelist e.g. all Mullvad WireGuard relays (or any other JSON endpoint), sch
 Create the refresh script at `/usr/local/sbin/refresh-mullvad-whitelist.sh` (Mullvad is just an example):
 
 ```bash
-sudo cat <<'EOF' > /usr/local/sbin/refresh-mullvad-whitelist.sh
+sudo tee /usr/local/sbin/refresh-mullvad-whitelist.sh <<'EOF' > /dev/null
 #!/bin/sh
 curl -fsSL https://api.mullvad.net/app/v1/relays \
   | jq -r '.wireguard.relays[].ipv4_addr_in' \
@@ -293,7 +293,7 @@ sudo chmod +x /usr/local/sbin/refresh-mullvad-whitelist.sh
 Create the service unit:
 
 ```bash
-sudo cat <<'EOF' > /etc/systemd/system/refresh-mullvad-whitelist.service
+sudo tee /etc/systemd/system/refresh-mullvad-whitelist.service <<'EOF' > /dev/null
 [Unit]
 Description=Refresh Mullvad relay IP whitelist
 After=network-online.target
@@ -309,7 +309,7 @@ EOF
 Create the timer (fires before the daily blacklist update at 23:33):
 
 ```bash
-sudo cat <<'EOF' > /etc/systemd/system/refresh-mullvad-whitelist.timer
+sudo tee /etc/systemd/system/refresh-mullvad-whitelist.timer <<'EOF' > /dev/null
 [Unit]
 Description=Refresh Mullvad relay IP whitelist daily
 
