@@ -633,16 +633,15 @@ main() {
       die "nft command not found. Install nftables: apt install nftables"
     fi
     # Verify nftables version (need 0.9.0+ for interval sets with auto-merge)
-    local nft_version
-    nft_version=$(grep -oE -m1 '[0-9]+\.[0-9]+' < <(nft --version 2>/dev/null)) || true
-    if [[ -n "$nft_version" ]]; then
-      local major minor
-      major=${nft_version%%.*}
-      minor=${nft_version#*.}
-      minor=${minor%%.*}
-      if (( major == 0 && minor < 9 )); then
-        log_warn "nftables version $nft_version detected. Version 0.9.0+ recommended for full feature support."
+    local nft_version_output
+    nft_version_output=$(nft --version 2>/dev/null) || true
+    if [[ "$nft_version_output" =~ ([0-9]+)\.([0-9]+) ]]; then
+      local major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]}
+      if (( 10#$major == 0 && 10#$minor < 9 )); then
+        log_warn "nftables version ${major}.${minor} detected. Version 0.9.0+ recommended for full feature support."
       fi
+    else
+      log_warn "Could not determine nftables version; skipping 0.9.0+ check."
     fi
   fi
 
