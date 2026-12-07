@@ -634,7 +634,7 @@ main() {
     fi
     # Verify nftables version (need 0.9.0+ for interval sets with auto-merge)
     local nft_version
-    nft_version=$(nft --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+' | head -1)
+    nft_version=$(grep -oE -m1 '[0-9]+\.[0-9]+' < <(nft --version 2>/dev/null)) || true
     if [[ -n "$nft_version" ]]; then
       local major minor
       major=${nft_version%%.*}
