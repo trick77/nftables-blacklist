@@ -395,12 +395,13 @@ By default, the blacklist only hooks into the `input` chain, which protects the 
 With very large sets you may see "Message too long" or "No buffer space available" errors. Bump the kernel network buffer:
 
 ```bash
-# Add to /etc/sysctl.d/99-nftables.conf
+sudo tee /etc/sysctl.d/99-nftables.conf <<'EOF' > /dev/null
 net.core.rmem_max = 8388608
 net.core.rmem_default = 8388608
+EOF
 
 # Apply now
-sysctl -p /etc/sysctl.d/99-nftables.conf
+sudo sysctl -p /etc/sysctl.d/99-nftables.conf
 ```
 
 ## Migrating from the old ipset/iptables version
