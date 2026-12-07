@@ -600,7 +600,7 @@ main() {
   # Warn if forward chains exist but BLOCK_FORWARD not explicitly configured.
   # Only triggers when BLOCK_FORWARD is unset/empty — NOT when explicitly set to "no".
   if [[ -z "${BLOCK_FORWARD:-}" ]]; then
-    if nft list chains 2>/dev/null | grep -q 'hook forward'; then
+    if grep -q 'hook forward' < <(nft list chains 2>/dev/null); then
       log_warn "Forward chain(s) detected but BLOCK_FORWARD is not set in configuration."
       log_warn "Forwarded traffic (e.g. to containers) is NOT protected by the blacklist. Set BLOCK_FORWARD=yes to enable, or BLOCK_FORWARD=no to dismiss this warning."
     fi
