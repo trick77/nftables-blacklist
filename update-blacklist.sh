@@ -143,27 +143,35 @@ extract_ipv6() {
 
 # Filter out private/reserved IPv4 ranges
 # Input: file with one IP/CIDR per line
-# Output: filtered IPs to stdout
+# Output: filtered, merged IPs/CIDRs to stdout
+# Returns non-zero when iprange fails; the caller must not use the output then.
 filter_private_ipv4() {
   local input_file="$1"
 
-  # Remove:
-  # 0.0.0.0/8     - Current network ("this" network)
-  # 10.0.0.0/8    - Private (RFC 1918)
-  # 100.64.0.0/10   - Carrier-grade NAT (RFC 6598)
-  # 127.0.0.0/8   - Loopback
-  # 169.254.0.0/16  - Link-local
-  # 172.16.0.0/12   - Private (RFC 1918)
-  # 192.0.0.0/24  - IETF Protocol Assignments
-  # 192.0.2.0/24  - Documentation (TEST-NET-1)
-  # 192.168.0.0/16  - Private (RFC 1918)
-  # 198.18.0.0/15   - Benchmarking
-  # 198.51.100.0/24 - Documentation (TEST-NET-2)
-  # 203.0.113.0/24  - Documentation (TEST-NET-3)
-  # 224.0.0.0/4   - Multicast (224-239)
-  # 240.0.0.0/4   - Reserved (240-255)
+  local reserved=(
+    0.0.0.0/8        # Current network ("this" network)
+    10.0.0.0/8       # Private (RFC 1918)
+    100.64.0.0/10    # Carrier-grade NAT (RFC 6598)
+    127.0.0.0/8      # Loopback
+    169.254.0.0/16   # Link-local
+    172.16.0.0/12    # Private (RFC 1918)
+    192.0.0.0/24     # IETF Protocol Assignments
+    192.0.2.0/24     # Documentation (TEST-NET-1)
+    192.168.0.0/16   # Private (RFC 1918)
+    198.18.0.0/15    # Benchmarking
+    198.51.100.0/24  # Documentation (TEST-NET-2)
+    203.0.113.0/24   # Documentation (TEST-NET-3)
+    224.0.0.0/4      # Multicast (224-239)
+    240.0.0.0/4      # Reserved (240-255)
+  )
 
+  # Two stages. sed drops every entry that starts inside a reserved range and
+  # every /0, whatever address it is written with: subtracting from a /0
+  # would leave "the whole public internet" in the set. iprange then
+  # subtracts the reserved ranges from what is left, so a wider entry such as
+  # 172.0.0.0/8 keeps its public part but no longer covers 172.16.0.0/12.
   sed -r \
+    -e '/\/0+$/d' \
     -e '/^0\./d' \
     -e '/^10\./d' \
     -e '/^100\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\./d' \
@@ -177,7 +185,8 @@ filter_private_ipv4() {
     -e '/^198\.51\.100\./d' \
     -e '/^203\.0\.113\./d' \
     -e '/^(22[4-9]|23[0-9]|24[0-9]|25[0-5])\./d' \
-    "$input_file"
+    "$input_file" | \
+  iprange - --except <(printf '%s\n' "${reserved[@]}") 2>/dev/null
 }
 
 # Filter out private/reserved IPv6 ranges
@@ -187,10 +196,9 @@ filter_private_ipv6() {
   local input_file="$1"
 
   # Remove:
-  # ::1       - Loopback
-  # ::/128      - Unspecified
-  # ::ffff:0:0/96   - IPv4-mapped
-  # 64:ff9b::/96  - IPv4/IPv6 translation
+  # ::/8      - IETF reserved, matched as "first hextet below 0x100" in any
+  #             spelling (::1, 0::/96, 0000:..., 64:ff9b::). Holds loopback,
+  #             unspecified, IPv4-mapped and IPv4/IPv6 translation.
   # 100::/64    - Discard prefix
   # 2001::/32     - Teredo
   # 2001:2::/48   - Benchmarking
@@ -200,8 +208,14 @@ filter_private_ipv6() {
   # fc00::/7    - Unique local (fc00::/8 and fd00::/8)
   # fe80::/10     - Link-local
   # ff00::/8    - Multicast
+  #
+  # Also remove entries wide enough to contain one of the above. There is no
+  # iprange for IPv6, so these are dropped whole instead of trimmed:
+  # <any>/0-15  - every supernet of ::/8, fc00::/7, fe80::/10, ff00::/8 and
+  #               2002::/16 is shorter than /16; no real allocation is (an
+  #               RIR gets /12)
 
-  grep -Eiv '^(::1(/128)?$|::(/128)?$|::ffff:|64:ff9b:|100::|2001::|2001:2:|2001:db8:|2001:10:|2002:|fc[0-9a-f]{2}:|fd[0-9a-f]{2}:|fe[89ab][0-9a-f]:|ff[0-9a-f]{2}:)' "$input_file" || true
+  grep -Eiv '^(0{0,2}[0-9a-f]{0,2}:|[0-9a-f:]*/0*(1[0-5]|[0-9])$|100::|2001::|2001:2:|2001:db8:|2001:10:|2002:|fc[0-9a-f]{2}:|fd[0-9a-f]{2}:|fe[89ab][0-9a-f]:|ff[0-9a-f]{2}:)' "$input_file" || true
 }
 
 #=============================================================================
@@ -727,23 +741,18 @@ main() {
     log_info "Processing IPv4 addresses..."
 
     if [[ -s "$ipv4_raw" ]]; then
-      # Filter private ranges and deduplicate
-      filter_private_ipv4 "$ipv4_raw" | sort -u > "$ipv4_clean"
+      local before_count after_count
+      before_count=$(sort -u "$ipv4_raw" | wc -l)
 
-      # CIDR optimization (aggregates overlapping ranges)
-      if [[ -s "$ipv4_clean" ]]; then
-        local before_count after_count
-        before_count=$(wc -l < "$ipv4_clean")
-
-        local ipv4_optimized
-        ipv4_optimized="$TEMP_DIR/ipv4_optimized"
-
-        if iprange --optimize "$ipv4_clean" > "$ipv4_optimized" 2>/dev/null && [[ -s "$ipv4_optimized" ]]; then
-          mv "$ipv4_optimized" "$ipv4_clean"
-          after_count=$(wc -l < "$ipv4_clean")
-          log_info "  CIDR optimization: $before_count → $after_count entries ($((before_count - after_count)) merged)"
-        fi
+      # Filter private ranges; iprange also merges overlapping ranges. Fail
+      # closed: an unfiltered list could put the host's own LAN or gateway
+      # into the drop set.
+      if ! filter_private_ipv4 "$ipv4_raw" > "$ipv4_clean"; then
+        die "iprange private range filtering failed; aborting to avoid blacklisting private ranges"
       fi
+
+      after_count=$(wc -l < "$ipv4_clean")
+      log_info "  CIDR optimization: $before_count → $after_count entries"
     fi
   fi
 
@@ -754,6 +763,13 @@ main() {
     if [[ -s "$ipv6_raw" ]]; then
       # Filter private ranges and deduplicate
       filter_private_ipv6 "$ipv6_raw" | sort -u > "$ipv6_clean"
+
+      # Such an entry is dropped whole, public part included; say so.
+      local wide_count
+      wide_count=$(sort -u "$ipv6_raw" | grep -cE '/0*(1[0-5]|[0-9])$' || true)
+      if (( wide_count > 0 )); then
+        log_warn "Dropped $wide_count IPv6 entries with a prefix shorter than /16 (may contain reserved ranges)"
+      fi
     fi
   fi
 
