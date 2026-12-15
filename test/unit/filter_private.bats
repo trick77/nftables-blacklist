@@ -161,6 +161,57 @@ teardown() {
   [ -z "$output" ]
 }
 
+@test "filter_private_ipv4: cuts 172.16.0.0/12 out of 172.0.0.0/8" {
+  local input="${BATS_TMPDIR}/work/input.txt"
+  echo "172.0.0.0/8" > "$input"
+
+  run filter_private_ipv4 "$input"
+
+  [ "$status" -eq 0 ]
+  [ "$output" = "172.0.0.0/12
+172.32.0.0/11
+172.64.0.0/10
+172.128.0.0/9" ]
+}
+
+@test "filter_private_ipv4: drops 0.0.0.0/0 instead of blocking all public space" {
+  local input="${BATS_TMPDIR}/work/input.txt"
+  echo -e "0.0.0.0/0\n8.8.8.8/0\n1.2.3.4/00" > "$input"
+
+  run filter_private_ipv4 "$input"
+
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "filter_private_ipv4: no supernet result overlaps a reserved range" {
+  run filter_private_ipv4 "${FIXTURES_DIR}/ipv4-supernet.txt"
+
+  [ "$status" -eq 0 ]
+  [ -n "$output" ]
+
+  # Whatever is left must have nothing in common with the reserved ranges.
+  local result="${BATS_TMPDIR}/work/result.txt"
+  local reserved="${BATS_TMPDIR}/work/reserved.txt"
+  echo "$output" > "$result"
+  printf '%s\n' 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 \
+    172.16.0.0/12 192.0.0.0/24 192.0.2.0/24 192.168.0.0/16 198.18.0.0/15 \
+    198.51.100.0/24 203.0.113.0/24 224.0.0.0/4 240.0.0.0/4 > "$reserved"
+
+  run iprange "$result" --common "$reserved"
+
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "filter_private_ipv4: fails when the input cannot be read" {
+  # The script runs with pipefail; the helper strips it when sourcing.
+  set -o pipefail
+  run filter_private_ipv4 "${BATS_TMPDIR}/work/does-not-exist.txt"
+
+  [ "$status" -ne 0 ]
+}
+
 @test "filter_private_ipv4: handles empty file" {
   local input="${BATS_TMPDIR}/work/input.txt"
   touch "$input"
@@ -262,6 +313,25 @@ teardown() {
   [ "$status" -eq 0 ]
   # Should be empty
   [ -z "$output" ]
+}
+
+@test "filter_private_ipv6: removes entries wide enough to contain a reserved range" {
+  run filter_private_ipv6 "${FIXTURES_DIR}/ipv6-supernet.txt"
+
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "filter_private_ipv6: keeps public prefixes of /16 and longer" {
+  local input="${BATS_TMPDIR}/work/input.txt"
+  echo -e "2a00:1450::/32\n2400::/16\n2606:4700::/32\n2a00::/12" > "$input"
+
+  run filter_private_ipv6 "$input"
+
+  [ "$status" -eq 0 ]
+  [ "$output" = "2a00:1450::/32
+2400::/16
+2606:4700::/32" ]
 }
 
 @test "filter_private_ipv6: handles empty file" {
