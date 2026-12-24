@@ -334,6 +334,22 @@ teardown() {
 2606:4700::/32" ]
 }
 
+@test "filter_private_ipv6: drops prefixes longer than /128" {
+  local input="${BATS_TMPDIR}/work/input.txt"
+  echo -e "2a00:1::/129\n2a00:2::/130\n2a00:3::/199\n2a00:4::/200\n2a00:5::/999" > "$input"
+  echo -e "2a00:6::/99\n2a00:7::/100\n2a00:8::1/119\n2a00:9::1/127\n2a00:a::1/128\n2a00:b::129" >> "$input"
+
+  run filter_private_ipv6 "$input"
+
+  [ "$status" -eq 0 ]
+  [ "$output" = "2a00:6::/99
+2a00:7::/100
+2a00:8::1/119
+2a00:9::1/127
+2a00:a::1/128
+2a00:b::129" ]
+}
+
 @test "filter_private_ipv6: handles empty file" {
   local input="${BATS_TMPDIR}/work/input.txt"
   touch "$input"

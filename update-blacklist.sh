@@ -214,8 +214,11 @@ filter_private_ipv6() {
   # <any>/0-15  - every supernet of ::/8, fc00::/7, fe80::/10, ff00::/8 and
   #               2002::/16 is shorter than /16; no real allocation is (an
   #               RIR gets /12)
+  #
+  # And prefixes longer than /128: nft rejects the whole transaction over a
+  # single one, so one broken feed line would block every update.
 
-  grep -Eiv '^(0{0,2}[0-9a-f]{0,2}:|[0-9a-f:]*/0*(1[0-5]|[0-9])$|100::|2001::|2001:2:|2001:db8:|2001:10:|2002:|fc[0-9a-f]{2}:|fd[0-9a-f]{2}:|fe[89ab][0-9a-f]:|ff[0-9a-f]{2}:)' "$input_file" || true
+  grep -Eiv '^(0{0,2}[0-9a-f]{0,2}:|[0-9a-f:]*/0*(1[0-5]|[0-9])$|[0-9a-f:]*/(129|1[3-9][0-9]|[2-9][0-9]{2})$|100::|2001::|2001:2:|2001:db8:|2001:10:|2002:|fc[0-9a-f]{2}:|fd[0-9a-f]{2}:|fe[89ab][0-9a-f]:|ff[0-9a-f]{2}:)' "$input_file" || true
 }
 
 #=============================================================================
@@ -477,7 +480,7 @@ apply_nft_script() {
 download_blacklist() {
   local url="$1"
   local output_file="$2"
-  local http_code
+  local http_code curl_status=0
 
   http_code=$(curl -L \
     -A "nftables-blacklist/script/github" \
@@ -486,7 +489,7 @@ download_blacklist() {
     -o "$output_file" \
     -s \
     -w "%{http_code}" \
-    "$url" 2>/dev/null) || true
+    "$url" 2>/dev/null) || curl_status=$?
 
   case "$http_code" in
     200|301|302|000)
@@ -497,6 +500,14 @@ download_blacklist() {
       #       only distinguishable by whether anything actually arrived.
       if [[ ! -s "$output_file" ]]; then
         log_warn "Empty response (HTTP $http_code): $url"
+        return 1
+      fi
+      # The status is 200 as soon as the headers are in, also when the body is
+      # cut off later (timeout, dropped connection). Never use such a body: cut
+      # inside the last prefix, 185.12.64.0/18 becomes 185.12.64.0/1, which
+      # blocks half of the IPv4 internet.
+      if (( curl_status != 0 )); then
+        log_warn "Incomplete download (curl exit $curl_status): $url"
         return 1
       fi
       return 0
@@ -621,6 +632,8 @@ main() {
   fi
 
   # Apply defaults for optional settings
+  : "${IP_BLACKLIST:=/etc/nftables-blacklist/ip-blacklist.list}"
+  : "${NFT_BLACKLIST_SCRIPT:=/etc/nftables-blacklist/blacklist.nft}"
   : "${NFT_TABLE_NAME:=blacklist}"
   : "${NFT_SET_NAME_V4:=blacklist4}"
   : "${NFT_SET_NAME_V6:=blacklist6}"
@@ -661,8 +674,8 @@ main() {
 
   # Validate output directories exist
   local script_dir list_dir
-  script_dir=$(dirname "${NFT_BLACKLIST_SCRIPT:-/etc/nftables-blacklist/blacklist.nft}")
-  list_dir=$(dirname "${IP_BLACKLIST:-/etc/nftables-blacklist/ip-blacklist.list}")
+  script_dir=$(dirname "$NFT_BLACKLIST_SCRIPT")
+  list_dir=$(dirname "$IP_BLACKLIST")
 
   if [[ ! -d "$script_dir" ]]; then
     die "Directory does not exist: $script_dir (create it or update NFT_BLACKLIST_SCRIPT in config)"
