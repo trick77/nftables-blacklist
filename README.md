@@ -239,8 +239,8 @@ Edit `nftables-blacklist.conf`. `BLACKLISTS` and `WHITELIST` are covered in the 
 | `NFT_SET_NAME_V4` | blacklist4 | Name of the IPv4 set |
 | `NFT_SET_NAME_V6` | blacklist6 | Name of the IPv6 set |
 | `NFT_CHAIN_NAME` | input | Name of the chain that drops incoming traffic |
-| `IP_BLACKLIST` | none, keep the shipped value | Plain text copy of the resulting blacklist. The directory must exist |
-| `NFT_BLACKLIST_SCRIPT` | none, keep the shipped value | The generated nftables script. The directory must exist |
+| `IP_BLACKLIST` | /etc/nftables-blacklist/ip-blacklist.list | Plain text copy of the resulting blacklist. The directory must exist |
+| `NFT_BLACKLIST_SCRIPT` | /etc/nftables-blacklist/blacklist.nft | The generated nftables script. The directory must exist |
 
 ## Customizing Blacklists
 
