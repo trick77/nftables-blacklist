@@ -339,6 +339,50 @@ WHITELIST=(
 
 `jq` is the user's tool, not a dependency of this project — use whatever preprocessing you like (`jq`, `awk`, `python`, hand-edited) as long as the result is one IP/CIDR per line.
 
+**Recipe: keep search engine crawlers reachable**
+
+Public blacklists occasionally contain addresses of legitimate crawlers such as Googlebot or Bingbot. If your site depends on search engines, whitelist them using the lists from [ipverse/bot-ip-blocks](https://github.com/ipverse/bot-ip-blocks). A small script downloads the lists into a local file, systemd runs it before every scheduled update, and `WHITELIST` points at that file.
+
+Create `/usr/local/sbin/refresh-crawler-whitelist.sh`, pick the crawlers you need, and run it once:
+
+```bash
+sudo tee /usr/local/sbin/refresh-crawler-whitelist.sh <<'EOF' > /dev/null
+#!/bin/sh
+set -e
+base=https://raw.githubusercontent.com/ipverse/bot-ip-blocks/master/crawlers
+out=/etc/nftables-blacklist/crawlers.list
+
+: > "$out.tmp"
+for bot in googlebot bingbot applebot; do
+  curl -fsSL "$base/$bot/ipv4-aggregated.txt" >> "$out.tmp"
+done
+mv "$out.tmp" "$out"
+EOF
+sudo chmod +x /usr/local/sbin/refresh-crawler-whitelist.sh
+sudo /usr/local/sbin/refresh-crawler-whitelist.sh
+```
+
+Refresh the list before every scheduled update. If the download fails, the previous list stays in use:
+
+```bash
+sudo mkdir -p /etc/systemd/system/nftables-blacklist-update.service.d
+sudo tee /etc/systemd/system/nftables-blacklist-update.service.d/crawlers.conf <<'EOF' > /dev/null
+[Service]
+ExecStartPre=-/usr/local/sbin/refresh-crawler-whitelist.sh
+EOF
+sudo systemctl daemon-reload
+```
+
+Then update your `/etc/nftables-blacklist/nftables-blacklist.conf` file:
+
+```bash
+WHITELIST=(
+    "file:///etc/nftables-blacklist/crawlers.list"
+)
+```
+
+This covers IPv4 only, because the IPv6 whitelist matches exact addresses and crawler lists contain ranges.
+
 ### Auto-Detect Server IPs
 
 To automatically whitelist your server's own IPs (recommended):
@@ -460,12 +504,14 @@ To completely remove nftables-blacklist from your system:
    sudo rm -f /etc/systemd/system/nftables-blacklist.service
    sudo rm -f /etc/systemd/system/nftables-blacklist-update.service
    sudo rm -f /etc/systemd/system/nftables-blacklist-update.timer
+   sudo rm -rf /etc/systemd/system/nftables-blacklist-update.service.d
    sudo systemctl daemon-reload
    ```
 
 4. **Remove the script:**
    ```bash
    sudo rm -f /usr/local/sbin/update-blacklist.sh
+   sudo rm -f /usr/local/sbin/refresh-crawler-whitelist.sh   # only if you set up the crawler recipe
    ```
 
 5. **Remove configuration and data:**
