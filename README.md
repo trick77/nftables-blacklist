@@ -262,7 +262,7 @@ BLACKLISTS=(
 
 ## Whitelist
 
-Sometimes an address you need appears in a public blacklist: your server's own IP, a larger prefix containing it, or a service you depend on. Whitelisted addresses are never blocked.
+Sometimes an address you need appears in a public blacklist: your server's own IP, a larger prefix containing it, or a service you depend on. Whitelisted IPv4 addresses are never blocked, even if the blacklist contains a larger range around them. For IPv6, only entries that match exactly are removed.
 
 ### Manual Whitelist
 
@@ -461,7 +461,13 @@ Add it to `WHITELIST` in your config, then run the update again:
 sudo /usr/local/sbin/update-blacklist.sh /etc/nftables-blacklist/nftables-blacklist.conf
 ```
 
-An IPv6 address that is blocked as part of a range can't be whitelisted this way, because the IPv6 whitelist matches exact entries only. Whitelist the range exactly as `nft get element` shows it, or remove the blacklist that contains it.
+An IPv6 address that is blocked as part of a range can't be whitelisted on its own, because the IPv6 whitelist matches exact entries only. Look for the ranges that contain it in the plain text list, searching for the start of the address:
+
+```bash
+grep '^2001:db8:' /etc/nftables-blacklist/ip-blacklist.list.v6
+```
+
+Then whitelist each of them exactly as written there. Don't copy the range from `nft get element`: nftables merges neighboring ranges, so it may not match any entry.
 
 To unblock everything immediately, delete the table:
 
@@ -474,6 +480,8 @@ This turns off the protection until the next update, which creates the table aga
 ### Integration with existing firewall
 
 The script uses its own nftables table (`inet blacklist`) and won't conflict with your existing firewall. The default priority (-200) means packets hit the blacklist before most other rules. Adjust `NFT_CHAIN_PRIORITY` if needed.
+
+If your `/etc/nftables.conf` contains `flush ruleset` (the Debian default), reloading it also removes the blacklist. Run the update again afterwards.
 
 ### Forwarded traffic not blocked
 
