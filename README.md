@@ -41,12 +41,15 @@ Blacklist update complete
 - [Quick Start (Debian/Ubuntu)](#quick-start-debianubuntu)
 - [Persistence Across Reboots](#persistence-across-reboots)
 - [Automatic Updates (Systemd Timer)](#automatic-updates-systemd-timer)
+- [Updating the Script](#updating-the-script)
 - [Check Dropped Packets](#check-dropped-packets)
 - [Configuration Options](#configuration-options)
 - [Customizing Blacklists](#customizing-blacklists)
-- [Whitelist (Prevent Self-Blocking)](#whitelist-prevent-self-blocking)
+- [Whitelist](#whitelist)
   - [Manual Whitelist](#manual-whitelist)
   - [External whitelist files](#external-whitelist-files)
+  - [Recipe: whitelist from a JSON API](#recipe-whitelist-from-a-json-api)
+  - [Recipe: keep search engine crawlers reachable](#recipe-keep-search-engine-crawlers-reachable)
   - [Auto-Detect Server IPs](#auto-detect-server-ips)
 - [Dry Run Mode](#dry-run-mode)
 - [Cron Mode](#cron-mode)
@@ -108,17 +111,12 @@ Blacklist update complete
 
 6. **Verify it's working:**
    ```bash
-   # List the blacklist table
-   sudo nft list table inet blacklist
-
-   # Show IPv4 set contents
-   sudo nft list set inet blacklist blacklist4
-
-   # Show IPv6 set contents
-   sudo nft list set inet blacklist blacklist6
-
-   # Check drop counters
+   # Show the rules and their drop counters
    sudo nft list chain inet blacklist input
+
+   # Show the first entries of each set (the full sets can be very long)
+   sudo nft list set inet blacklist blacklist4 | head -n 20
+   sudo nft list set inet blacklist blacklist6 | head -n 20
    ```
 
 ## Persistence Across Reboots
@@ -127,7 +125,8 @@ Blacklist update complete
 sudo tee /etc/systemd/system/nftables-blacklist.service <<'EOF' > /dev/null
 [Unit]
 Description=nftables IP blacklist
-After=network.target
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=oneshot
@@ -191,6 +190,20 @@ systemctl list-timers nftables-blacklist-update
 
 **Tip:** Once or twice daily is enough. Updating too frequently may get you banned by blacklist providers.
 
+## Updating the Script
+
+The timer updates the blacklists, not the script itself. To get the latest version, download it next to the installed one, test it with a dry run, and replace the old one only if that worked:
+
+```bash
+sudo curl -fsSL -o /usr/local/sbin/update-blacklist.sh.new \
+  https://raw.githubusercontent.com/trick77/nftables-blacklist/master/update-blacklist.sh &&
+  sudo chmod +x /usr/local/sbin/update-blacklist.sh.new &&
+  sudo /usr/local/sbin/update-blacklist.sh.new --dry-run /etc/nftables-blacklist/nftables-blacklist.conf &&
+  sudo mv /usr/local/sbin/update-blacklist.sh.new /usr/local/sbin/update-blacklist.sh
+```
+
+Your configuration stays as it is.
+
 ## Check Dropped Packets
 
 ```bash
@@ -209,7 +222,7 @@ chain input {
 
 ## Configuration Options
 
-Edit `nftables-blacklist.conf`. Key settings:
+Edit `nftables-blacklist.conf`. `BLACKLISTS` and `WHITELIST` are covered in the sections below, these are the other settings:
 
 | Setting | Default | Description |
 |---------|---------|-------------|
@@ -221,6 +234,13 @@ Edit `nftables-blacklist.conf`. Key settings:
 | `NFT_CHAIN_PRIORITY` | -200 | When to check the blacklist (-200 = very early, before most other rules) |
 | `CURL_CONNECT_TIMEOUT` | 10 | Seconds to wait for blacklist server connection |
 | `CURL_MAX_TIME` | 30 | Maximum seconds per blacklist download |
+| `CHUNK_SIZE` | 5000 | Number of IPs per nft command |
+| `NFT_TABLE_NAME` | blacklist | Name of the nftables table |
+| `NFT_SET_NAME_V4` | blacklist4 | Name of the IPv4 set |
+| `NFT_SET_NAME_V6` | blacklist6 | Name of the IPv6 set |
+| `NFT_CHAIN_NAME` | input | Name of the chain that drops incoming traffic |
+| `IP_BLACKLIST` | none, keep the shipped value | Plain text copy of the resulting blacklist. The directory must exist |
+| `NFT_BLACKLIST_SCRIPT` | none, keep the shipped value | The generated nftables script. The directory must exist |
 
 ## Customizing Blacklists
 
@@ -240,10 +260,9 @@ BLACKLISTS=(
 )
 ```
 
+## Whitelist
 
-## Whitelist (Prevent Self-Blocking)
-
-Sometimes your server's IP (or a larger prefix containing it) may appear in a public blacklist. To prevent blocking yourself:
+Sometimes an address you need appears in a public blacklist: your server's own IP, a larger prefix containing it, or a service you depend on. Whitelisted addresses are never blocked.
 
 ### Manual Whitelist
 
@@ -274,20 +293,26 @@ WHITELIST=(
 
 If the file is missing or unreadable, the script aborts before applying any rules — silently dropping a configured whitelist would let IPs you intended to protect get blacklisted, which is exactly what this feature exists to prevent.
 
-**Recipe: dynamic whitelist from a JSON API**
+### Recipe: whitelist from a JSON API
 
 To whitelist e.g. all Mullvad WireGuard relays (or any other JSON endpoint), schedule a small systemd timer that writes a flat list using `jq`, then point a `WHITELIST` entry at it.
 
-Create the refresh script at `/usr/local/sbin/refresh-mullvad-whitelist.sh` (Mullvad is just an example):
+Create the refresh script at `/usr/local/sbin/refresh-mullvad-whitelist.sh` (Mullvad is just an example) and run it once. It replaces the list only after a successful download, because an empty file would silently whitelist nothing:
 
 ```bash
 sudo tee /usr/local/sbin/refresh-mullvad-whitelist.sh <<'EOF' > /dev/null
 #!/bin/sh
-curl -fsSL https://api.mullvad.net/app/v1/relays \
-  | jq -r '.wireguard.relays[].ipv4_addr_in' \
-  > /etc/nftables-blacklist/mullvad.list
+set -e
+out=/etc/nftables-blacklist/mullvad.list
+
+curl -fsSL --connect-timeout 10 --max-time 30 -o "$out.json" https://api.mullvad.net/app/v1/relays
+jq -r '.wireguard.relays[].ipv4_addr_in' "$out.json" > "$out.tmp"
+[ -s "$out.tmp" ]
+mv "$out.tmp" "$out"
+rm -f "$out.json"
 EOF
 sudo chmod +x /usr/local/sbin/refresh-mullvad-whitelist.sh
+sudo /usr/local/sbin/refresh-mullvad-whitelist.sh
 ```
 
 Create the service unit:
@@ -339,7 +364,7 @@ WHITELIST=(
 
 `jq` is the user's tool, not a dependency of this project — use whatever preprocessing you like (`jq`, `awk`, `python`, hand-edited) as long as the result is one IP/CIDR per line.
 
-**Recipe: keep search engine crawlers reachable**
+### Recipe: keep search engine crawlers reachable
 
 Public blacklists occasionally contain addresses of legitimate crawlers such as Googlebot or Bingbot. If your site depends on search engines, whitelist them using the lists from [ipverse/bot-ip-blocks](https://github.com/ipverse/bot-ip-blocks). A small script downloads the lists into a local file, systemd runs it before every scheduled update, and `WHITELIST` points at that file.
 
@@ -425,6 +450,26 @@ The script creates the nftables table/sets automatically when `FORCE=yes`, which
 sudo nft get element inet blacklist blacklist4 '{ 1.2.3.4 }'
 sudo nft get element inet blacklist blacklist6 '{ 2001:db8::1 }'
 ```
+
+The command prints the matching entry if the IP is blocked, and an error if it isn't.
+
+### An IP is blocked by mistake
+
+Add it to `WHITELIST` in your config, then run the update again:
+
+```bash
+sudo /usr/local/sbin/update-blacklist.sh /etc/nftables-blacklist/nftables-blacklist.conf
+```
+
+An IPv6 address that is blocked as part of a range can't be whitelisted this way, because the IPv6 whitelist matches exact entries only. Whitelist the range exactly as `nft get element` shows it, or remove the blacklist that contains it.
+
+To unblock everything immediately, delete the table:
+
+```bash
+sudo nft delete table inet blacklist
+```
+
+This turns off the protection until the next update, which creates the table again (with `FORCE=yes`).
 
 ### Integration with existing firewall
 
