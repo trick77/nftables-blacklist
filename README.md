@@ -354,7 +354,7 @@ out=/etc/nftables-blacklist/crawlers.list
 
 : > "$out.tmp"
 for bot in googlebot bingbot applebot; do
-  curl -fsSL "$base/$bot/ipv4-aggregated.txt" >> "$out.tmp"
+  curl -fsSL --connect-timeout 10 --max-time 30 "$base/$bot/ipv4-aggregated.txt" >> "$out.tmp"
 done
 mv "$out.tmp" "$out"
 EOF
