@@ -71,6 +71,29 @@ die() {
   exit 1
 }
 
+# Print iprange's stderr (read from stdin) as warnings
+# Skips blank and repeated lines and stops after 10: a broken feed can cause
+# thousands. Reads to the end, or iprange would die of SIGPIPE.
+log_iprange_errors() {
+  local line shown=0 hidden=0
+  local -A seen=()
+
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -z "$line" || -n "${seen[$line]:-}" ]] && continue
+    seen[$line]=1
+    if (( shown < 10 )); then
+      log_warn "$line"
+      shown=$((shown + 1))
+    else
+      hidden=$((hidden + 1))
+    fi
+  done
+
+  if (( hidden > 0 )); then
+    log_warn "iprange: $hidden more messages not shown"
+  fi
+}
+
 # Show progress dot (suppressed in cron mode)
 show_progress() {
   [[ "$CRON_MODE" == "yes" ]] && return 0
@@ -174,7 +197,8 @@ filter_private_ipv4() {
   # 172.0.0.0/8 keeps its public part but no longer covers 172.16.0.0/12.
   #
   # Keep iprange's stderr visible: it names the invalid entry. iprange 2.x
-  # fails on one such entry, 1.x only skips it.
+  # fails on one such entry, 1.x only skips it. fd 3 carries the list past the
+  # stderr pipe; pipefail passes on iprange's exit status.
   sed -r \
     -e '/\/0*[0-3]$/d' \
     -e '/^0\./d' \
@@ -191,7 +215,7 @@ filter_private_ipv4() {
     -e '/^203\.0\.113\./d' \
     -e '/^(22[4-9]|23[0-9]|24[0-9]|25[0-5])\./d' \
     "$input_file" | \
-  iprange - --except <(printf '%s\n' "${reserved[@]}")
+  { iprange - --except <(printf '%s\n' "${reserved[@]}") 2>&1 >&3 | log_iprange_errors; } 3>&1
 }
 
 # Filter out private/reserved IPv6 ranges
@@ -300,7 +324,7 @@ apply_whitelist() {
     # errors out we'd otherwise ship the unfiltered blacklist to nft, which
     # blacklists exactly the IPs the operator told us to protect - the same
     # failure mode the file:// missing-file die guards against.
-    if ! iprange "$blacklist_file" --except "$whitelist_file" > "$output_file"; then
+    if ! { iprange "$blacklist_file" --except "$whitelist_file" 2>&1 >&3 | log_iprange_errors; } 3> "$output_file"; then
       die "iprange whitelist filtering failed; aborting to avoid blacklisting whitelisted IPs"
     fi
   else

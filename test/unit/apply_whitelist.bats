@@ -52,6 +52,21 @@ teardown() {
   [[ "$output" == *"1.2.3.4/33"* ]]
 }
 
+@test "apply_whitelist: IPv4 aborts when iprange fails" {
+  command -v iprange >/dev/null || skip "iprange not installed"
+
+  local blacklist="${BATS_TMPDIR}/work/blacklist.txt"
+  local outfile="${BATS_TMPDIR}/work/filtered.txt"
+  echo "8.8.8.8" > "$blacklist"
+
+  # The script runs with pipefail; the helper strips it when sourcing.
+  set -o pipefail
+  run apply_whitelist "$blacklist" "${BATS_TMPDIR}/work/missing.txt" "$outfile" "4"
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"iprange whitelist filtering failed"* ]]
+}
+
 @test "apply_whitelist: IPv4 copies original when iprange unavailable" {
   command -v iprange >/dev/null && skip "iprange is installed (testing fallback only)"
 
