@@ -202,6 +202,22 @@ EOF
   grep -q "2001:4860:4860::8888" "${TEST_OUTPUT_DIR}/ip-blacklist.list.v6"
 }
 
+@test "dry-run: warns about a truncated IPv4 prefix, not about 224.0.0.0/3" {
+  local feed="${TEST_OUTPUT_DIR}/feed.txt"
+  echo "BLACKLISTS=(\"file://${feed}\")" >> "${TEST_CONFIG}"
+
+  printf '8.8.8.8\n224.0.0.0/3\n' > "$feed"
+  run "${SCRIPT_PATH}" --dry-run "${TEST_CONFIG}"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"prefix shorter than /4"* ]]
+
+  printf '8.8.8.8\n224.0.0.0/3\n185.12.64.0/1' > "$feed"
+  run "${SCRIPT_PATH}" --dry-run "${TEST_CONFIG}"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Dropped 1 IPv4 entries with a prefix shorter than /4"* ]]
+  [ "$(cat "${TEST_OUTPUT_DIR}/ip-blacklist.list.v4")" = "8.8.8.8" ]
+}
+
 @test "dry-run: --cron adds structured log prefixes" {
   run "${SCRIPT_PATH}" --dry-run --cron "${TEST_CONFIG}"
 

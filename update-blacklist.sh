@@ -166,12 +166,14 @@ filter_private_ipv4() {
   )
 
   # Two stages. sed drops every entry that starts inside a reserved range and
-  # every /0, whatever address it is written with: subtracting from a /0
-  # would leave "the whole public internet" in the set. iprange then
+  # every /0 to /3, whatever address it is written with. Subtracting from a /0
+  # would leave "the whole public internet" in the set, and /1 to /3 is what a
+  # /10 to /32 becomes when a download is cut inside the last prefix, which
+  # curl cannot always detect. Real feeds go as wide as /6. iprange then
   # subtracts the reserved ranges from what is left, so a wider entry such as
   # 172.0.0.0/8 keeps its public part but no longer covers 172.16.0.0/12.
   sed -r \
-    -e '/\/0+$/d' \
+    -e '/\/0*[0-3]$/d' \
     -e '/^0\./d' \
     -e '/^10\./d' \
     -e '/^100\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\./d' \
@@ -769,6 +771,14 @@ main() {
 
       after_count=$(wc -l < "$ipv4_clean")
       log_info "  CIDR optimization: $before_count → $after_count entries"
+
+      # 224.0.0.0/3 is a regular bogon entry (multicast and reserved space
+      # merged), not a broken one.
+      local wide_count_v4
+      wide_count_v4=$(sort -u "$ipv4_raw" | grep -Ev '^(22[4-9]|2[3-5][0-9])\.' | grep -cE '/0*[0-3]$' || true)
+      if (( wide_count_v4 > 0 )); then
+        log_warn "Dropped $wide_count_v4 IPv4 entries with a prefix shorter than /4 (truncated or broken feed)"
+      fi
     fi
   fi
 
