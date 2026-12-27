@@ -361,9 +361,9 @@ table inet ${NFT_TABLE_NAME} {
   }
 
   chain ${NFT_CHAIN_NAME} {
-      type filter hook input priority ${NFT_CHAIN_PRIORITY}; policy accept;
-      ip saddr @${NFT_SET_NAME_V4} counter drop comment "IPv4 blacklist"
-      ip6 saddr @${NFT_SET_NAME_V6} counter drop comment "IPv6 blacklist"
+    type filter hook input priority ${NFT_CHAIN_PRIORITY}; policy accept;
+    ip saddr @${NFT_SET_NAME_V4} counter drop comment "IPv4 blacklist"
+    ip6 saddr @${NFT_SET_NAME_V6} counter drop comment "IPv6 blacklist"
   }${forward_chain}
 }
 EOF
