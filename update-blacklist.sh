@@ -484,8 +484,13 @@ download_blacklist() {
   local output_file="$2"
   local http_code curl_status=0
 
+  # --retry-all-errors also covers refused and dropped connections. It must
+  # stay for a second reason: with --retry alone, curl 8.14.0 and 8.14.1 exit 0
+  # on a body that was cut off, which defeats the curl_status check below
+  # (curl/curl#17610).
   http_code=$(curl -L \
     --retry 3 \
+    --retry-all-errors \
     --retry-delay 5 \
     --retry-max-time 90 \
     -A "nftables-blacklist/script/github" \
@@ -658,6 +663,17 @@ main() {
       die "Required command not found: $cmd (install with: apt install $cmd)"
     fi
   done
+
+  # An older curl rejects --retry-all-errors, so every download would fail
+  # without a usable message.
+  local curl_version_output
+  curl_version_output=$(curl --version 2>/dev/null) || true
+  if [[ "$curl_version_output" =~ ^curl\ ([0-9]+)\.([0-9]+) ]]; then
+    local curl_major=${BASH_REMATCH[1]} curl_minor=${BASH_REMATCH[2]}
+    if (( 10#$curl_major < 7 || (10#$curl_major == 7 && 10#$curl_minor < 71) )); then
+      die "curl ${curl_major}.${curl_minor} is too old, 7.71 or newer is required"
+    fi
+  fi
 
   # Check for nft (unless dry-run)
   if [[ "$DRY_RUN" != "yes" ]]; then

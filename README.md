@@ -69,10 +69,10 @@ Blacklist update complete
 
 ## Requirements
 
-- Debian 10+ / Ubuntu 20.04+ (or any Linux with nftables)
+- Debian 11+ / Ubuntu 22.04+ (or any Linux with nftables)
 - nftables
 - iprange - combines overlapping IP ranges and handles whitelist subtraction
-- curl, grep, sed, sort, wc (usually pre-installed)
+- curl 7.71+, grep, sed, sort, wc (usually pre-installed)
 
 ## Quick Start (Debian/Ubuntu)
 
@@ -233,7 +233,7 @@ Edit `nftables-blacklist.conf`. `BLACKLISTS` and `WHITELIST` are covered in the 
 | `BLOCK_FORWARD` | no | Also block blacklisted IPs in the forward chain — forwarded traffic (e.g. to containers) is NOT blocked unless set to `yes` |
 | `NFT_CHAIN_PRIORITY` | -200 | When to check the blacklist (-200 = very early, before most other rules) |
 | `CURL_CONNECT_TIMEOUT` | 10 | Seconds to wait for blacklist server connection |
-| `CURL_MAX_TIME` | 30 | Maximum seconds per blacklist download |
+| `CURL_MAX_TIME` | 30 | Maximum seconds per download attempt (a failed download is retried up to 3 times) |
 | `CHUNK_SIZE` | 5000 | Number of IPs per nft command |
 | `NFT_TABLE_NAME` | blacklist | Name of the nftables table |
 | `NFT_SET_NAME_V4` | blacklist4 | Name of the IPv4 set |
