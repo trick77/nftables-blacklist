@@ -36,6 +36,22 @@ teardown() {
   assert_file_contains_lines "$outfile" "8.8.8.8" "9.9.9.9"
 }
 
+@test "apply_whitelist: IPv4 names an invalid whitelist entry" {
+  command -v iprange >/dev/null || skip "iprange not installed"
+
+  local blacklist="${BATS_TMPDIR}/work/blacklist.txt"
+  local whitelist="${BATS_TMPDIR}/work/whitelist.txt"
+  local outfile="${BATS_TMPDIR}/work/filtered.txt"
+
+  echo "8.8.8.8" > "$blacklist"
+  echo "1.2.3.4/33" > "$whitelist"
+
+  # Exit status not checked: iprange 1.x skips the entry, 2.x fails.
+  run apply_whitelist "$blacklist" "$whitelist" "$outfile" "4"
+
+  [[ "$output" == *"1.2.3.4/33"* ]]
+}
+
 @test "apply_whitelist: IPv4 copies original when iprange unavailable" {
   command -v iprange >/dev/null && skip "iprange is installed (testing fallback only)"
 
