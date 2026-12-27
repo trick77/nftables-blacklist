@@ -172,6 +172,9 @@ filter_private_ipv4() {
   # curl cannot always detect. Real feeds go as wide as /6. iprange then
   # subtracts the reserved ranges from what is left, so a wider entry such as
   # 172.0.0.0/8 keeps its public part but no longer covers 172.16.0.0/12.
+  #
+  # Keep iprange's stderr visible: it names the invalid entry. iprange 2.x
+  # fails on one such entry, 1.x only skips it.
   sed -r \
     -e '/\/0*[0-3]$/d' \
     -e '/^0\./d' \
@@ -188,7 +191,7 @@ filter_private_ipv4() {
     -e '/^203\.0\.113\./d' \
     -e '/^(22[4-9]|23[0-9]|24[0-9]|25[0-5])\./d' \
     "$input_file" | \
-  iprange - --except <(printf '%s\n' "${reserved[@]}") 2>/dev/null
+  iprange - --except <(printf '%s\n' "${reserved[@]}")
 }
 
 # Filter out private/reserved IPv6 ranges
@@ -297,7 +300,7 @@ apply_whitelist() {
     # errors out we'd otherwise ship the unfiltered blacklist to nft, which
     # blacklists exactly the IPs the operator told us to protect - the same
     # failure mode the file:// missing-file die guards against.
-    if ! iprange "$blacklist_file" --except "$whitelist_file" > "$output_file" 2>/dev/null; then
+    if ! iprange "$blacklist_file" --except "$whitelist_file" > "$output_file"; then
       die "iprange whitelist filtering failed; aborting to avoid blacklisting whitelisted IPs"
     fi
   else

@@ -236,6 +236,17 @@ teardown() {
   [ "$status" -ne 0 ]
 }
 
+@test "filter_private_ipv4: names an invalid entry on stderr" {
+  local input="${BATS_TMPDIR}/work/input.txt"
+  local errors="${BATS_TMPDIR}/work/errors.txt"
+  echo -e "8.8.8.8\n999.1.1.1" > "$input"
+
+  # Exit status not checked: iprange 1.x skips the entry, 2.x fails.
+  filter_private_ipv4 "$input" > /dev/null 2> "$errors" || true
+
+  assert_file_contains_lines "$errors" "999.1.1.1"
+}
+
 @test "filter_private_ipv4: handles empty file" {
   local input="${BATS_TMPDIR}/work/input.txt"
   touch "$input"
