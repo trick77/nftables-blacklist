@@ -184,6 +184,30 @@ teardown() {
   [ -z "$output" ]
 }
 
+@test "filter_private_ipv4: drops /1 to /3, as left behind by a truncated download" {
+  local input="${BATS_TMPDIR}/work/input.txt"
+  echo -e "185.12.64.0/1\n185.12.64.0/2\n185.12.64.0/3\n185.12.64.0/01" > "$input"
+
+  run filter_private_ipv4 "$input"
+
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "filter_private_ipv4: keeps wide prefixes that real feeds contain" {
+  local input="${BATS_TMPDIR}/work/input.txt"
+  echo -e "16.0.0.0/6\n6.0.0.0/7\n4.0.0.0/8\n45.0.0.0/10\n46.0.0.0/13" > "$input"
+
+  run filter_private_ipv4 "$input"
+
+  [ "$status" -eq 0 ]
+  [ "$output" = "4.0.0.0/8
+6.0.0.0/7
+16.0.0.0/6
+45.0.0.0/10
+46.0.0.0/13" ]
+}
+
 @test "filter_private_ipv4: no supernet result overlaps a reserved range" {
   run filter_private_ipv4 "${FIXTURES_DIR}/ipv4-supernet.txt"
 
