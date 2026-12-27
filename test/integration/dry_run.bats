@@ -218,6 +218,18 @@ EOF
   [ "$(cat "${TEST_OUTPUT_DIR}/ip-blacklist.list.v4")" = "8.8.8.8" ]
 }
 
+@test "dry-run: rejects a curl without --retry-all-errors" {
+  local bin="${TEST_OUTPUT_DIR}/bin"
+  mkdir -p "$bin"
+  printf '#!/bin/sh\necho "curl 7.68.0 (x86_64-pc-linux-gnu)"\n' > "$bin/curl"
+  chmod +x "$bin/curl"
+
+  PATH="$bin:$PATH" run "${SCRIPT_PATH}" --dry-run "${TEST_CONFIG}"
+
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"curl 7.68 is too old, 7.71 or newer is required"* ]]
+}
+
 @test "dry-run: --cron adds structured log prefixes" {
   run "${SCRIPT_PATH}" --dry-run --cron "${TEST_CONFIG}"
 

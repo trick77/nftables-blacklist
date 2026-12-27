@@ -63,6 +63,15 @@ curl() {
   [[ "$output" == *"Empty response (HTTP 000)"* ]]
 }
 
+@test "download_blacklist: never uses --retry without --retry-all-errors" {
+  curl() { echo "$*" > "${BATS_TMPDIR}/work/curl_args"; echo 200; }
+
+  run download_blacklist "https://example.com/list" "$OUT"
+
+  grep -q -- '--retry 3' "${BATS_TMPDIR}/work/curl_args"
+  grep -q -- '--retry-all-errors' "${BATS_TMPDIR}/work/curl_args"
+}
+
 @test "download_blacklist: rejects an HTTP error" {
   MOCK_BODY='not found' MOCK_CODE=404 MOCK_EXIT=0
 
