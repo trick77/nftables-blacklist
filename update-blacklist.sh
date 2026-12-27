@@ -361,9 +361,9 @@ table inet ${NFT_TABLE_NAME} {
   }
 
   chain ${NFT_CHAIN_NAME} {
-    type filter hook input priority ${NFT_CHAIN_PRIORITY}; policy accept;
-    ip saddr @${NFT_SET_NAME_V4} counter drop comment "IPv4 blacklist"
-    ip6 saddr @${NFT_SET_NAME_V6} counter drop comment "IPv6 blacklist"
+      type filter hook input priority ${NFT_CHAIN_PRIORITY}; policy accept;
+      ip saddr @${NFT_SET_NAME_V4} counter drop comment "IPv4 blacklist"
+      ip6 saddr @${NFT_SET_NAME_V6} counter drop comment "IPv6 blacklist"
   }${forward_chain}
 }
 EOF
@@ -483,6 +483,9 @@ download_blacklist() {
   local http_code curl_status=0
 
   http_code=$(curl -L \
+    --retry 3 \
+    --retry-delay 5 \
+    --retry-max-time 90 \
     -A "nftables-blacklist/script/github" \
     --connect-timeout "${CURL_CONNECT_TIMEOUT:-10}" \
     --max-time "${CURL_MAX_TIME:-30}" \
