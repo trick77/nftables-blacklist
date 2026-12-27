@@ -483,6 +483,9 @@ download_blacklist() {
   local http_code curl_status=0
 
   http_code=$(curl -L \
+    --retry 3 \
+    --retry-delay 5 \
+    --retry-max-time 90 \
     -A "nftables-blacklist/script/github" \
     --connect-timeout "${CURL_CONNECT_TIMEOUT:-10}" \
     --max-time "${CURL_MAX_TIME:-30}" \
